@@ -1,0 +1,126 @@
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <math.h>
+
+// ==== OLED Setup ====
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+
+// ==== Pins ====
+#define SOUND_PIN 4
+#define BUTTON_PIN 10
+
+// ==== Globals ====
+int currentWave = 0; // which visualization
+unsigned long lastButtonPress = 0;
+float angle = 0;   // for spiral
+float phase = 0;   // for tide wave
+
+void setup() {
+  Wire.begin(7, 6); // SDA=7, SCL=6
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  display.clearDisplay();
+  display.display();
+
+  pinMode(SOUND_PIN, INPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  Serial.begin(115200);
+}
+
+void loop() {
+  // === Button check (debounced) ===
+  if (digitalRead(BUTTON_PIN) == LOW) {
+    if (millis() - lastButtonPress > 300) {
+      currentWave = (currentWave + 1) % 4; // cycle waves
+      lastButtonPress = millis();
+    }
+  }
+
+  // Read sound level
+  int soundRaw = analogRead(SOUND_PIN);
+  int soundLevel = abs(soundRaw - 2048);
+  soundLevel = constrain(soundLevel, 0, 2048);
+
+  display.clearDisplay();
+
+  // === Select Wave ===
+  switch (currentWave) {
+    case 0: tornadoSpiral(soundLevel); break;
+    case 1: oceanTide(soundLevel); break;
+    case 2: heartbeatWave(soundLevel); break;
+    case 3: liquidRipple(soundLevel); break;
+  }
+
+  display.display();
+  delay(30);
+}
+
+// ===== Tornado Spiral =====
+void tornadoSpiral(int soundLevel) {
+  int centerX = SCREEN_WIDTH / 2;
+  int centerY = SCREEN_HEIGHT / 2;
+
+  float radiusFactor = map(soundLevel, 0, 2048, 5, 40);
+  float spinSpeed = map(soundLevel, 0, 2048, 1, 10) / 100.0;
+
+  for (float t = 0; t < 6.28 * 3; t += 0.1) {
+    float r = radiusFactor * (t / (6.28 * 3));
+    float x = centerX + r * cos(t + angle);
+    float y = centerY + r * sin(t + angle);
+    if (x >= 0 && x < SCREEN_WIDTH && y >= 0 && y < SCREEN_HEIGHT) {
+      display.drawPixel((int)x, (int)y, SSD1306_WHITE);
+    }
+  }
+
+  angle += spinSpeed;
+  if (angle > 6.28) angle -= 6.28;
+}
+
+// ===== Ocean Tide Wave =====
+void oceanTide(int soundLevel) {
+  float amplitude = map(soundLevel, 0, 2048, 4, 25);
+
+  for (int x = 0; x < SCREEN_WIDTH; x++) {
+    float y = (SCREEN_HEIGHT / 2) + amplitude * sin((x * 0.15) + phase);
+    display.drawPixel(x, (int)y, SSD1306_WHITE);
+
+    if (soundLevel > 1000 && (x % 10 == 0)) {
+      display.drawPixel(x, (int)y - 2, SSD1306_WHITE);
+    }
+  }
+
+  phase += 0.2;
+  if (phase > 6.28) phase -= 6.28;
+}
+
+// ===== Heartbeat Wave =====
+void heartbeatWave(int soundLevel) {
+  int baseY = SCREEN_HEIGHT / 2;
+  for (int x = 0; x < SCREEN_WIDTH; x++) {
+    int y = baseY;
+    if (x % 30 == 0 && soundLevel > 500) { // spike
+      y -= map(soundLevel, 0, 2048, 5, 25);
+    }
+    display.drawPixel(x, y, SSD1306_WHITE);
+  }
+}
+
+// ===== Liquid Ripple =====
+void liquidRipple(int soundLevel) {
+  int centerX = SCREEN_WIDTH / 2;
+  int centerY = SCREEN_HEIGHT / 2;
+
+  int maxRadius = map(soundLevel, 0, 2048, 5, 30);
+
+  for (int r = 5; r < maxRadius; r += 6) {
+    for (float a = 0; a < 6.28; a += 0.2) {
+      int x = centerX + r * cos(a);
+      int y = centerY + r * sin(a);
+      if (x >= 0 && x < SCREEN_WIDTH && y >= 0 && y < SCREEN_HEIGHT) {
+        display.drawPixel(x, y, SSD1306_WHITE);
+      }
+    }
+  }
+}
